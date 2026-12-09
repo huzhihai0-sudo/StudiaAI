@@ -9,18 +9,18 @@ jobs:
   test-on-windows:
     runs-on: windows-latest
     timeout-minutes: 30
-    
+
     steps:
     - uses: actions/checkout@v4
-    
+
     - name: Setup .NET 10
       uses: actions/setup-dotnet@v4
       with:
         dotnet-version: '10.0.x'
-        
+
     - name: Build Release
       run: dotnet build src/StudiaAI.Desktop/StudiaAI.Desktop.csproj -c Release
-      
+
     - name: Download 学习通 V1.4.6
       run: |
         Invoke-WebRequest -Uri "https://x.ananas.chaoxing.com/win/study_x64_1.4.6_202612041933.exe" -OutFile cxstudy.exe
@@ -29,45 +29,45 @@ jobs:
           throw "SHA256 mismatch!"
         }
       shell: pwsh
-      
+
     - name: Silent Install 学习通
       run: Start-Process .\cxstudy.exe -ArgumentList "/S" -Wait
       shell: pwsh
-      
+
     - name: Start StudiaAI with Anti-Control (headless smoke test)
       run: |
         Write-Host "Note: GitHub Actions is headless - WPF window topmost cannot be visually verified."
         Write-Host "This step verifies the process starts and survives 30s without crashing."
-        
+
         $dll = Resolve-Path "src/StudiaAI.Desktop/bin/Release/net10.0-windows10.0.19041.0/StudiaAI.dll"
         $proc = Start-Process dotnet -ArgumentList "`"$dll`" --auto-bypass" -PassThru -RedirectStandardError stderr.txt -RedirectStandardOutput stdout.txt
         Start-Sleep 10
-        
+
         if ($proc.HasExited) {
           Write-Host "StudiaAI exited early with code: $($proc.ExitCode)"
           Get-Content stdout.txt,stderr.txt -ErrorAction SilentlyContinue
           throw "StudiaAI process died!"
         }
-        
-        $studia = Get-Process StudiaAI -ErrorAction SilentlyContinue
-        if (-not $studia) { throw "StudiaAI process not found!" }
-        
+
+        $studia = Get-Process dotnet -ErrorAction SilentlyContinue | Where-Object { $_.Id -eq $proc.Id }
+        if (-not $studia) { throw "StudiaAI (dotnet) process not found!" }
+
         $cxstudy = Get-Process cxstudy -ErrorAction SilentlyContinue
         if ($cxstudy) {
           Write-Host "cxstudy also running - process coexistence OK"
         }
-        
+
         Start-Sleep 30
         Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
         Write-Host "Smoke test passed: process survived 40s"
       shell: pwsh
-      
+
     - name: Collect Anti-Control Logs
       if: always()
       run: |
         Get-Content .\data\logs\*.log -ErrorAction SilentlyContinue | Select-String "AntiControl|Blocked|intercepted" | Out-File anti-control-log.txt
       shell: pwsh
-      
+
     - name: Upload Test Artifacts
       uses: actions/upload-artifact@v4
       with:
