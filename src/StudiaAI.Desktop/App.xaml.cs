@@ -26,6 +26,8 @@ public partial class App : Application
     private bool _isMinimized = false;
     private bool _isService = false;
 
+    public static IServiceProvider Services { get; private set; } = null!;
+
     public static void SetTheme(bool dark)
     {
         IsDark = dark;
@@ -87,6 +89,8 @@ public partial class App : Application
                 logging.SetMinimumLevel(_isService ? LogLevel.Information : LogLevel.Debug);
             })
             .Build();
+
+        Services = _host.Services;
 
         // 启动所有后台服务（包括绕过）
         await _host.StartAsync();
