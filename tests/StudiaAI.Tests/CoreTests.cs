@@ -26,9 +26,9 @@ public class CoreTests
 
     [Fact] public async Task Debouncer_OnlyLastRuns()
     {
-        using var d = new Debouncer(TimeSpan.FromMilliseconds(400)); int n = 0, last = 0;
-        for (int i = 1; i <= 5; i++) { int v = i; d.Trigger(() => { n++; last = v; return Task.CompletedTask; }); await Task.Delay(5); }
-        await Task.Delay(1200); Assert.Equal(1, n); Assert.Equal(5, last);
+        using var d = new Debouncer(TimeSpan.FromMilliseconds(300)); int n = 0, last = 0;
+        for (int i = 1; i <= 5; i++) { int v = i; d.Trigger(() => { Interlocked.Increment(ref n); last = v; return Task.CompletedTask; }); }
+        await Task.Delay(900); Assert.Equal(1, n); Assert.Equal(5, last);
     }
 
     [Fact] public void Parser_ChoiceQuestion()
