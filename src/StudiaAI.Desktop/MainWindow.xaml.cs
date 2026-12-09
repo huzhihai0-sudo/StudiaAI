@@ -46,10 +46,14 @@ public partial class MainWindow : Window
     double _expandedHeight = 600;
     string _lastAnswerText = "";
 
-    public MainWindow(OverlayWindow? overlayWindow = null)
+    public MainWindow()
     {
-        _overlayWindow = overlayWindow;
         InitializeComponent();
+
+        // 从 DI 容器获取 OverlayWindow（XAML 加载器需要无参构造函数）
+        try { _overlayWindow = (OverlayWindow?)App.Services.GetService(typeof(OverlayWindow)); }
+        catch { _overlayWindow = null; }
+
         Directory.CreateDirectory(_dataDir);
         Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "logs"));
 
