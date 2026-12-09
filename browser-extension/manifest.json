@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "StudiaAI 题目读取器",
+  "version": "0.1.0",
+  "description": "在你主动启用的页面上读取题目文字,发送给本机 StudiaAI。不自动填写、不自动提交。",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_popup": "popup.html", "default_title": "StudiaAI" }
+}

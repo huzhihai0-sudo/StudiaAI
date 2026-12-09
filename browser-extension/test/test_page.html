@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><title>StudiaAI 本地测试页</title>
+<h3>本地自建测试页(非真实学习平台)</h3>
+<div id="host"></div><button id="next">下一题</button>
+<script>
+const qs=[["下列哪个是质数?",["4","7","9","15"]],["水的化学式是?",["H2O","CO2","O2","NaCl"]],["下列哪个是质数?",["4","7","9","15"]]];
+let i=0; function render(){const [s,o]=qs[i%qs.length];document.getElementById('host').innerHTML=
+`<div data-studia-question><div data-studia-stem>${i+1}. ${s}</div>`+o.map((t,k)=>`<div data-studia-option>${String.fromCharCode(65+k)}. ${t}</div>`).join('')+`</div>`;}
+render(); document.getElementById('next').onclick=()=>{i++;render();};
+</script>

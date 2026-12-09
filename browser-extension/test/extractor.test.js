@@ -1,0 +1,10 @@
+const { JSDOM } = require('jsdom'); const assert = require('assert'); const { extract } = require('../extractor.js');
+const d = html => new JSDOM(html).window.document; let pass = 0; const t = (n, f) => { f(); pass++; console.log('ok -', n); };
+t('attr adapter', () => { const r = extract(d(`<div data-studia-question><div data-studia-stem>1. 质数?</div><div data-studia-option>A. 4</div><div data-studia-option>B. 7</div></div>`), 'http://t/');
+  assert.equal(r.questions.length, 1); assert.equal(r.questions[0].options[1].label, 'B'); assert.equal(r.questions[0].options[1].text, '7'); });
+t('radio adapter', () => { const r = extract(d(`<form><fieldset><legend>水的化学式?</legend><label><input type=radio name=q1> A. H2O</label><label><input type=radio name=q1> B. CO2</label></fieldset></form>`), 'u');
+  assert.equal(r.questions.length, 1); assert.match(r.questions[0].stem, /水的化学式/); assert.equal(r.questions[0].options.length, 2); });
+t('checkbox -> MultiChoice', () => { const r = extract(d(`<div>多选题<label><input type=checkbox name=a>甲</label><label><input type=checkbox name=a>乙</label></div>`), 'u'); assert.equal(r.questions[0].type, 'MultiChoice'); });
+t('unrecognized -> diagnostics, no guess', () => { const r = extract(d(`<p>hello</p><iframe></iframe>`), 'u'); assert.equal(r.questions.length, 0); assert.ok(r.diagnostics.length >= 2); });
+t('multiple questions', () => { const r = extract(d(`<div data-studia-question><div data-studia-stem>题一</div><div data-studia-option>a</div></div><div data-studia-question><div data-studia-stem>题二</div><div data-studia-option>b</div></div>`), 'u'); assert.equal(r.questions.length, 2); });
+console.log(`${pass} passed`);
