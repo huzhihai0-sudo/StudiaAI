@@ -64,9 +64,9 @@ jobs:
 =======
         }
         
-        # On headless, MainWindowHandle may be 0 - that's OK for smoke test
-        $studia = Get-Process StudiaAI -ErrorAction SilentlyContinue
-        if (-not $studia) { throw "StudiaAI process not found!" }
+        # When running via dotnet, process name is 'dotnet', not 'StudiaAI'
+        $studia = Get-Process dotnet -ErrorAction SilentlyContinue | Where-Object { $_.Id -eq $proc.Id }
+        if (-not $studia) { throw "StudiaAI (dotnet) process not found!" }
         
         $cxstudy = Get-Process cxstudy -ErrorAction SilentlyContinue
         if ($cxstudy) {
