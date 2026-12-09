@@ -73,7 +73,8 @@ public partial class App : Application
                 // === Bypass Module ===
                 services.Configure<BypassConfig>(ctx.Configuration.GetSection("Bypass"));
                 services.AddSingleton<PreloadInjector>();
-                services.AddHostedService<FridaBridge>();
+                // FridaBridge 需要注册为 Singleton 以便 XueTongBypassService 注入
+                services.AddSingleton<FridaBridge>();
                 services.AddHostedService<XueTongBypassService>();
                 services.AddHostedService<QuestionExtractor>();
 
@@ -109,11 +110,11 @@ public partial class App : Application
         if (_isAutoBypass)
         {
             // 自动绕过模式：最小化启动，不显示主窗口
-            
+
             // 启动绕过服务
             var bypassService = _host.Services.GetRequiredService<XueTongBypassService>();
             await bypassService.StartAsync(CancellationToken.None);
-            
+
             if (_isMinimized)
             {
                 // 最小化到托盘或完全隐藏
