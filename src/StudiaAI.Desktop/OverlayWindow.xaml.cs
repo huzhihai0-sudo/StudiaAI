@@ -5,6 +5,7 @@ namespace StudiaAI.Desktop;
 public partial class OverlayWindow : Window
 {
     double _expandedHeight = 420; bool _folded;
+    public event Action? OcrRequested;
     public OverlayWindow() { InitializeComponent(); SnapToWorkArea(); }
 
     // 多显示器/DPI:WPF 使用 DIP,PerMonitorV2 由 manifest 声明;这里保证窗口位置落在可见工作区内。
@@ -16,6 +17,7 @@ public partial class OverlayWindow : Window
     public void ShowText(string text) { ContentBox.Text = text; if (!IsVisible) Show(); }
     public string CurrentText => ContentBox.Text;
 
+    void Ocr_Click(object s, RoutedEventArgs e) => OcrRequested?.Invoke();
     void Header_Drag(object s, MouseButtonEventArgs e) { if (e.ChangedButton == MouseButton.Left) { try { DragMove(); } catch { } KeepOnScreen(); } }
     void KeepOnScreen()
     {

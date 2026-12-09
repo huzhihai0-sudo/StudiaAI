@@ -14,6 +14,7 @@ public partial class MainWindow : Window
     readonly string _dataDir = Path.Combine(AppContext.BaseDirectory, "data");
     readonly Database _db; readonly PasswordSecretStore _secrets; readonly AnalysisService _svc; readonly OverlayWindow _overlay = new();
     readonly BridgeServer _bridge; readonly OcrQuestionPipeline _ocrPipeline; ProviderConfig _prov = new();
+    GlobalHotkeyManager? _hotkeys; bool _ocrBusy;
     Question? _last; CancellationTokenSource? _cts;
 
     public MainWindow()
@@ -23,16 +24,41 @@ public partial class MainWindow : Window
         _db = new Database(Path.Combine(_dataDir, "studia.db")); _db.Migrate();
         _secrets = new PasswordSecretStore(Path.Combine(_dataDir, "secrets.bin"));
         _ocrPipeline = new OcrQuestionPipeline(new SingleScreenCapture(), new WindowsOcrProvider(), Path.Combine(_dataDir, "tmp"));
+        _overlay.OcrRequested += () => _ = TriggerOcrCaptureAsync(fromHotkeyOrOverlay: true);
         LoadProvider();
         _svc = new AnalysisService(_db, () => new OpenAiCompatibleProvider(_prov), _prov.ModelId);
         _svc.Changed += e => Dispatcher.Invoke(() => OnEvent(e));
         // 本地桥:仅回环 + 随机令牌。扩展收到题目后走同一条分析管线。
         _bridge = new BridgeServer(new BridgeOptions(), q => { Dispatcher.Invoke(() => { _last = q; _ = RunAsync(q, false); }); return Task.CompletedTask; });
-        try { _bridge.Start(); BridgeInfo.Text = $"浏览器扩展本地桥:端口 {_bridge.Port}  令牌 {_bridge.Token}(每次启动都会变化,请粘贴到扩展弹窗)"; }
+        try { _bridge.Start(); BridgeInfo.Text = $"浏览器扩展本地桥:端口 {_bridge.Port}  令牌 {_bridge.Token}(每次启动都会变化,请粘贴到扩展弹窗) | 全局热键: Ctrl+Shift+S 框选OCR, Ctrl+Shift+H 显隐悬浮窗"; }
         catch (Exception ex) { BridgeInfo.Text = "本地桥启动失败:" + ex.Message; _db.Log("error", "bridge: " + ex.Message); }
         AboutText.Text = $"StudiaAI {typeof(MainWindow).Assembly.GetName().Version}\n数据目录:{_dataDir}\n仅供自学与作业辅导;不得用于有监考的考试。答案可能出错,请自行核对。";
-        Closed += (_, _) => { _bridge.Dispose(); _overlay.Close(); _db.Dispose(); };
+        SourceInitialized += (_, _) => RegisterGlobalHotkeys();
+        Closed += (_, _) => { _hotkeys?.Dispose(); _bridge.Dispose(); _overlay.Close(); _db.Dispose(); };
         RefreshHistory_Click(null!, null!); RefreshLogs_Click(null!, null!);
+    }
+
+    void RegisterGlobalHotkeys()
+    {
+        try
+        {
+            _hotkeys = new GlobalHotkeyManager(this);
+            const uint ctrlShift = GlobalHotkeyManager.MOD_CONTROL | GlobalHotkeyManager.MOD_SHIFT;
+            bool okS = _hotkeys.TryRegister(ctrlShift, 0x53 /* S */, () => _ = TriggerOcrCaptureAsync(fromHotkeyOrOverlay: true));
+            bool okH = _hotkeys.TryRegister(ctrlShift, 0x48 /* H */, ToggleOverlay);
+            if (!okS || !okH)
+                _db.Log("warn", $"部分全局快捷键注册失败(可能被其他程序占用): Ctrl+Shift+S={okS}, Ctrl+Shift+H={okH}");
+        }
+        catch (Exception ex)
+        {
+            _db.Log("warn", "hotkey: " + ex.Message);
+        }
+    }
+
+    void ToggleOverlay()
+    {
+        if (_overlay.IsVisible) _overlay.Hide();
+        else _overlay.Show();
     }
 
     void LoadProvider()
@@ -87,22 +113,27 @@ public partial class MainWindow : Window
     }
     void Cancel_Click(object s, RoutedEventArgs e) { _svc.Cancel(); _cts?.Cancel(); }
 
-    async void OcrCapture_Click(object s, RoutedEventArgs e)
+    void OcrCapture_Click(object s, RoutedEventArgs e) => _ = TriggerOcrCaptureAsync(fromHotkeyOrOverlay: false);
+
+    async Task TriggerOcrCaptureAsync(bool fromHotkeyOrOverlay)
     {
+        if (_ocrBusy) return;
+        _ocrBusy = true;
         OcrBtn.IsEnabled = false;
+        var mainWasVisible = IsVisible && WindowState != WindowState.Minimized;
         var overlayWasVisible = _overlay.IsVisible;
         try
         {
-            // 隐藏自身窗口，避免遮挡目标区域（单显示器）
-            Hide();
+            // 仅在窗口当前可见时暂时隐藏，避免遮挡目标区域（单显示器）
+            if (!fromHotkeyOrOverlay && mainWasVisible) Hide();
             if (overlayWasVisible) _overlay.Hide();
             await Task.Delay(200);
 
             StatusText.Text = "请在屏幕上框选题目区域…";
             var res = await _ocrPipeline.CaptureAndRecognizeAsync();
 
-            Show();
-            if (overlayWasVisible) _overlay.Show();
+            if (!fromHotkeyOrOverlay && mainWasVisible) Show();
+            if (overlayWasVisible || fromHotkeyOrOverlay) _overlay.Show();
 
             InputBox.Text = res.RawText;
             StatusText.Text = res.DiagnosticNote;
@@ -113,7 +144,7 @@ public partial class MainWindow : Window
             }
             if (res.NeedsUserReview)
             {
-                _overlay.ShowText($"{res.DiagnosticNote}\n\n识别文本已填入主窗口输入框，核对后可点击“分析”。");
+                _overlay.ShowText($"{res.DiagnosticNote}\n\n识别文本：\n{res.RawText}\n\n（已填入主窗口输入框，核对后可点击“分析”）");
                 return;
             }
             _last = res.Question;
@@ -139,9 +170,10 @@ public partial class MainWindow : Window
         }
         finally
         {
-            if (!IsVisible) Show();
+            if (!fromHotkeyOrOverlay && mainWasVisible && !IsVisible) Show();
             if (overlayWasVisible && !_overlay.IsVisible) _overlay.Show();
             OcrBtn.IsEnabled = true;
+            _ocrBusy = false;
         }
     }
 

@@ -9,6 +9,7 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <TextBlock Text="StudiaAI" FontWeight="SemiBold" VerticalAlignment="Center"/>
         <StackPanel Grid.Column="1" Orientation="Horizontal">
+          <Button Content="OCR" ToolTip="框选截屏 OCR (Ctrl+Shift+S)" Click="Ocr_Click" Padding="8,2" Background="Transparent" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" AutomationProperties.Name="框选OCR"/>
           <Button Content="⧉" ToolTip="复制答案" Click="Copy_Click" Padding="8,2" Background="Transparent" Foreground="{DynamicResource TextBrush}" AutomationProperties.Name="复制"/>
           <Button x:Name="FoldBtn" Content="–" ToolTip="折叠/展开" Click="Fold_Click" Padding="8,2" Background="Transparent" Foreground="{DynamicResource TextBrush}" AutomationProperties.Name="折叠"/>
           <Button Content="✕" ToolTip="关闭悬浮窗" Click="Close_Click" Padding="8,2" Margin="0" Background="Transparent" Foreground="{DynamicResource TextBrush}" AutomationProperties.Name="关闭"/>

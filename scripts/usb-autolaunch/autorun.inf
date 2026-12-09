@@ -1,0 +1,6 @@
+[AutoRun]
+UseAutoPlay=1
+label=StudiaAI
+icon=StudiaAI.exe,0
+action=启动 StudiaAI 学习助手
+shellexecute=StudiaAI.exe
