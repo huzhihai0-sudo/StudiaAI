@@ -1,0 +1,65 @@
+name: Anti-Control Integration Test
+
+on:
+  push:
+    branches: [main, feat/vision-floating-tutor]
+  workflow_dispatch:
+
+jobs:
+  test-on-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Setup .NET 10
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '10.0.x'
+        
+    - name: Build Release
+      run: dotnet build src/StudiaAI.Desktop/StudiaAI.Desktop.csproj -c Release
+      
+    - name: Download 学习通 V1.4.6
+      run: |
+        Invoke-WebRequest -Uri "https://x.ananas.chaoxing.com/win/study_x64_1.4.6_202612041933.exe" -OutFile cxstudy.exe
+        $hash = (Get-FileHash cxstudy.exe -Algorithm SHA256).Hash.ToLower()
+        if ($hash -ne "0752202bf7b84f0db4ce6b5e1433c0cf421a763637b1cd15e52540c308387560") {
+          throw "SHA256 mismatch!"
+        }
+      shell: pwsh
+      
+    - name: Silent Install 学习通
+      run: Start-Process .\cxstudy.exe -ArgumentList "/S" -Wait
+      shell: pwsh
+      
+    - name: Start StudiaAI with Anti-Control
+      run: |
+        $proc = Start-Process .\src\StudiaAI.Desktop\bin\Release\net10.0-windows10.0.19041.0\StudiaAI.dll -ArgumentList "--auto-bypass" -PassThru
+        Start-Sleep 10
+        
+        $studia = Get-Process StudiaAI -ErrorAction SilentlyContinue
+        if (-not $studia) { throw "StudiaAI process died!" }
+        if (-not $studia.MainWindowHandle) { throw "No main window handle!" }
+        
+        $cxstudy = Get-Process cxstudy -ErrorAction SilentlyContinue
+        if ($cxstudy -and $cxstudy.MainWindowHandle) {
+          Write-Host "Both running - Z-order check needed"
+        }
+        
+        Start-Sleep 30
+        Stop-Process -Id $proc.Id -Force
+      shell: pwsh
+      
+    - name: Collect Anti-Control Logs
+      if: always()
+      run: |
+        Get-Content .\data\logs\*.log -ErrorAction SilentlyContinue | Select-String "AntiControl|Blocked|intercepted" | Out-File anti-control-log.txt
+      shell: pwsh
+      
+    - name: Upload Test Artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: anti-control-test-logs
+        path: anti-control-log.txt
