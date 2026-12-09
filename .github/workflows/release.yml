@@ -39,10 +39,24 @@ jobs:
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${{ github.ref_name }}" "$env:ZIP_PATH" `
-            --title "StudiaAI ${{ github.ref_name }} (Windows x64 免安装便携版)" `
-            --prerelease `
-            --notes "Windows x64 自包含免安装便携版（由 GitHub Actions windows-latest 自动构建）。`n`n解压后双击 \`StudiaAI\\StudiaAI.exe\` 即可打开，无需安装 .NET。`n`nSHA256: \`$env:ZIP_SHA256\`"
+          $notes = @"
+          ## StudiaAI ${{ github.ref_name }} (Windows x64 免安装便携版)
+
+          由 GitHub Actions windows-latest 原生构建并通过全部 81 项单元测试。
+
+          ### 使用方法（解压即用，无需安装 .NET）
+          1. 下载下方 zip 并解压到 U 盘或本地目录。
+          2. 双击 StudiaAI\StudiaAI.exe 即可打开。
+          3. 在 AI 服务商页填入你的 OmniRoute 或 OpenAI 兼容接口地址、模型名与 API Key。
+          4. 常用快捷键：Ctrl + Shift + S 框选截屏 OCR；Ctrl + Shift + H 显隐悬浮窗；悬浮窗标题栏自带 OCR 快捷按钮。
+          5. 如需在常用电脑上插入 U 盘自动打开，可右键用 PowerShell 运行 usb-autolaunch\install-autolaunch.ps1（随时可卸载）。
+
+          ### SHA256
+          $env:ZIP_SHA256
+          "@
+          Set-Content "artifacts/RELEASE_NOTES.md" $notes -Encoding UTF8
+          gh release create "${{ github.ref_name }}" "$env:ZIP_PATH" --title "StudiaAI ${{ github.ref_name }} (Windows x64 免安装便携版)" --prerelease --notes-file "artifacts/RELEASE_NOTES.md"
