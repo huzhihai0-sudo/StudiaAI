@@ -4,6 +4,7 @@ using System.Windows;
 using StudiaAI.AI;
 using StudiaAI.Core;
 using StudiaAI.LocalBridge;
+using StudiaAI.Ocr;
 using StudiaAI.Storage;
 
 namespace StudiaAI.Desktop;
@@ -12,7 +13,7 @@ public partial class MainWindow : Window
 {
     readonly string _dataDir = Path.Combine(AppContext.BaseDirectory, "data");
     readonly Database _db; readonly PasswordSecretStore _secrets; readonly AnalysisService _svc; readonly OverlayWindow _overlay = new();
-    readonly BridgeServer _bridge; ProviderConfig _prov = new();
+    readonly BridgeServer _bridge; readonly OcrQuestionPipeline _ocrPipeline; ProviderConfig _prov = new();
     Question? _last; CancellationTokenSource? _cts;
 
     public MainWindow()
@@ -21,6 +22,7 @@ public partial class MainWindow : Window
         Directory.CreateDirectory(_dataDir); Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "logs"));
         _db = new Database(Path.Combine(_dataDir, "studia.db")); _db.Migrate();
         _secrets = new PasswordSecretStore(Path.Combine(_dataDir, "secrets.bin"));
+        _ocrPipeline = new OcrQuestionPipeline(new SingleScreenCapture(), new WindowsOcrProvider(), Path.Combine(_dataDir, "tmp"));
         LoadProvider();
         _svc = new AnalysisService(_db, () => new OpenAiCompatibleProvider(_prov), _prov.ModelId);
         _svc.Changed += e => Dispatcher.Invoke(() => OnEvent(e));
@@ -84,6 +86,64 @@ public partial class MainWindow : Window
         try { await _svc.SubmitAsync(q, force, _cts.Token); } finally { AnalyzeBtn.IsEnabled = true; CancelBtn.IsEnabled = false; }
     }
     void Cancel_Click(object s, RoutedEventArgs e) { _svc.Cancel(); _cts?.Cancel(); }
+
+    async void OcrCapture_Click(object s, RoutedEventArgs e)
+    {
+        OcrBtn.IsEnabled = false;
+        var overlayWasVisible = _overlay.IsVisible;
+        try
+        {
+            // 隐藏自身窗口，避免遮挡目标区域（单显示器）
+            Hide();
+            if (overlayWasVisible) _overlay.Hide();
+            await Task.Delay(200);
+
+            StatusText.Text = "请在屏幕上框选题目区域…";
+            var res = await _ocrPipeline.CaptureAndRecognizeAsync();
+
+            Show();
+            if (overlayWasVisible) _overlay.Show();
+
+            InputBox.Text = res.RawText;
+            StatusText.Text = res.DiagnosticNote;
+            if (res.Question == null)
+            {
+                _overlay.ShowText(res.DiagnosticNote);
+                return;
+            }
+            if (res.NeedsUserReview)
+            {
+                _overlay.ShowText($"{res.DiagnosticNote}\n\n识别文本已填入主窗口输入框，核对后可点击“分析”。");
+                return;
+            }
+            _last = res.Question;
+            await RunAsync(res.Question, false);
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText.Text = "已取消框选";
+        }
+        catch (CaptureDeniedException ex)
+        {
+            StatusText.Text = ex.Message;
+            _overlay.ShowText(ex.Message);
+            _db.Log("warn", "ocr-capture-denied: " + ex.Message);
+            RefreshLogs_Click(null!, null!);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = "OCR 失败:" + ex.Message;
+            _overlay.ShowText("OCR 失败:" + ex.Message);
+            _db.Log("error", "ocr: " + ex.Message);
+            RefreshLogs_Click(null!, null!);
+        }
+        finally
+        {
+            if (!IsVisible) Show();
+            if (overlayWasVisible && !_overlay.IsVisible) _overlay.Show();
+            OcrBtn.IsEnabled = true;
+        }
+    }
 
     void OnEvent(AnalysisEvent ev)
     {

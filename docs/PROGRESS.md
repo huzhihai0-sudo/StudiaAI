@@ -7,7 +7,7 @@
 | 3 AI Provider | 完成 + 测试(仅桩服务) | 无真实凭据,**未真实连通测试** |
 | 4 SQLite 与历史 | 完成 + 测试 | |
 | 5 浏览器扩展与本地桥 | 本地桥完成 + 测试;扩展提取器 jsdom 测试 | **未在真实浏览器加载** |
-| 6 屏幕捕获 / OCR | **未开始**(仅接口) | 需先实测 PaddleOCR / Windows OCR / Tesseract |
+| 6 屏幕捕获 / OCR | **代码完成 + 单元测试（未在 Windows 实机验证）** | 新增 `StudiaAI.Ocr`（临时截图自动删除、黑屏保护检测、结构化与置信度评分、外部 OCR 适配器）与桌面端单屏框选 `SingleScreenCapture` + `WindowsOcrProvider` |
 | 7 平台适配 / QA | **未开始**(仅通用适配器) | 学习通/智慧职教需授权页面样例 |
 | 8 便携发布 | 脚本 + 交叉发布产物 | 产物未在 Windows 运行 |
 

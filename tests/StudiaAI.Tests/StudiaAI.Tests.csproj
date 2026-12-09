@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\src\StudiaAI.AI\StudiaAI.AI.csproj" />
     <ProjectReference Include="..\..\src\StudiaAI.Storage\StudiaAI.Storage.csproj" />
     <ProjectReference Include="..\..\src\StudiaAI.LocalBridge\StudiaAI.LocalBridge.csproj" />
+    <ProjectReference Include="..\..\src\StudiaAI.Ocr\StudiaAI.Ocr.csproj" />
   </ItemGroup>
 
 </Project>
