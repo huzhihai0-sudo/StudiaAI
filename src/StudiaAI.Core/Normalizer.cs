@@ -20,9 +20,16 @@ public static class QuestionNormalizer
         return Ws.Replace(s, "");
     }
 
-    /// <summary>指纹 = SHA-256(规范化题干 + 排序后的规范化选项文本)。选项顺序/标签变化不影响指纹。</summary>
+    /// <summary>指纹 = SHA-256(规范化题干 + 排序后的规范化选项文本)；带图题目按图片 SHA-256 + 补充文本计算指纹。</summary>
     public static string Fingerprint(Question q)
     {
+        if (q.HasImage)
+        {
+            var imgHash = Convert.ToHexString(SHA256.HashData(q.ImageBytes!)).ToLowerInvariant();
+            var stemNorm = NormalizeText(q.Stem);
+            var imgBytes = Encoding.UTF8.GetBytes($"img:{imgHash}\u001f{stemNorm}");
+            return Convert.ToHexString(SHA256.HashData(imgBytes)).ToLowerInvariant();
+        }
         var parts = new List<string> { NormalizeText(q.Stem) };
         parts.AddRange(q.Options.Select(o => NormalizeText(o.Text)).OrderBy(x => x, StringComparer.Ordinal));
         var bytes = Encoding.UTF8.GetBytes(string.Join("\u001f", parts));

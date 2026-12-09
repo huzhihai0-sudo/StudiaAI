@@ -34,6 +34,40 @@ public sealed class SingleScreenCapture : IScreenCapture
         return Task.FromResult(CapturePixelsAsPng(rect.Value));
     }
 
+    /// <summary>将低分辨率小截图按 2x 高质量缩放放大，提升视觉模型对小字号与公式的辨识率；纯 WPF 实现，兼容所有 CPU。</summary>
+    public static (byte[] Png, int Width, int Height, bool Upscaled) PrepareForVision(byte[] png, bool allowUpscale = true, int minEdgeThreshold = 520)
+    {
+        using var inMs = new MemoryStream(png);
+        var decoder = BitmapDecoder.Create(inMs, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+        BitmapSource frame = decoder.Frames[0];
+        int w = frame.PixelWidth;
+        int h = frame.PixelHeight;
+        if (!allowUpscale || (w >= minEdgeThreshold && h >= minEdgeThreshold) || w <= 0 || h <= 0)
+            return (png, w, h, false);
+
+        double scale = Math.Min(2.0, Math.Max(1.5, (double)minEdgeThreshold / Math.Min(w, h)));
+        if (w * scale > 2048 || h * scale > 2048)
+            scale = Math.Min(2048.0 / w, 2048.0 / h);
+        if (scale <= 1.05) return (png, w, h, false);
+
+        var transformed = new TransformedBitmap(frame, new ScaleTransform(scale, scale));
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(transformed));
+        using var outMs = new MemoryStream();
+        encoder.Save(outMs);
+        return (outMs.ToArray(), transformed.PixelWidth, transformed.PixelHeight, true);
+    }
+
+    /// <summary>将剪贴板或内存中的 BitmapSource 编码为 PNG 字节数组。</summary>
+    public static byte[] EncodeBitmapSourceToPng(BitmapSource source)
+    {
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(source));
+        using var ms = new MemoryStream();
+        encoder.Save(ms);
+        return ms.ToArray();
+    }
+
     static byte[] CapturePixelsAsPng(Int32Rect r)
     {
         IntPtr screenDc = IntPtr.Zero;

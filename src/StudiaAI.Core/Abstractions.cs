@@ -4,6 +4,7 @@ public interface IAiProvider
 {
     string Name { get; }
     Task<string> TestConnectionAsync(CancellationToken ct);
+    Task<string> TestVisionConnectionAsync(CancellationToken ct) => TestConnectionAsync(ct);
     /// <summary>流式产生文本增量;最终文本由调用方拼接后交给 AnswerParser。</summary>
     IAsyncEnumerable<StreamChunk> StreamAsync(Question q, CancellationToken ct);
 }

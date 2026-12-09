@@ -14,7 +14,7 @@ public class StorageTests : IDisposable
 
     [Fact] public void Migration_Idempotent_And_Versioned()
     {
-        using var d = new Database(P); d.Migrate(); d.Migrate(); Assert.Equal(1, d.SchemaVersion());
+        using var d = new Database(P); d.Migrate(); d.Migrate(); Assert.Equal(2, d.SchemaVersion());
     }
     [Fact] public void Persists_AcrossRestart()
     {

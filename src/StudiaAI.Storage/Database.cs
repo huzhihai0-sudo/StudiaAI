@@ -30,6 +30,10 @@ public sealed class Database : IDisposable
                TimeoutSeconds INTEGER, SupportsStreaming INTEGER, ApiKeySecretRef TEXT);
               CREATE TABLE Settings(Key TEXT PRIMARY KEY, Value TEXT);
               CREATE TABLE RequestLogs(Id INTEGER PRIMARY KEY AUTOINCREMENT, At TEXT, Level TEXT, Message TEXT);"),
+        (2, @"ALTER TABLE Providers ADD COLUMN VisionModelId TEXT NOT NULL DEFAULT '';
+              ALTER TABLE Providers ADD COLUMN SystemPrompt TEXT NOT NULL DEFAULT '';
+              ALTER TABLE Providers ADD COLUMN CaptureMode TEXT NOT NULL DEFAULT 'VisionDirect';
+              ALTER TABLE Providers ADD COLUMN UpscaleLowResImages INTEGER NOT NULL DEFAULT 1;"),
     };
 
     public void Migrate()
@@ -116,17 +120,38 @@ public sealed class Database : IDisposable
     public void SaveProvider(ProviderConfig p)
     {
         using var c = Open(); using var cmd = c.CreateCommand();
-        cmd.CommandText = "INSERT OR REPLACE INTO Providers VALUES($id,$n,$u,$m,$d,$t,$s,$r)";
+        cmd.CommandText = @"INSERT OR REPLACE INTO Providers
+            (Id,Name,BaseUrl,ModelId,IsDefault,TimeoutSeconds,SupportsStreaming,ApiKeySecretRef,VisionModelId,SystemPrompt,CaptureMode,UpscaleLowResImages)
+            VALUES($id,$n,$u,$m,$d,$t,$s,$r,$vm,$sp,$cm,$up)";
         cmd.Parameters.AddWithValue("$id", p.Id); cmd.Parameters.AddWithValue("$n", p.Name); cmd.Parameters.AddWithValue("$u", p.BaseUrl);
         cmd.Parameters.AddWithValue("$m", p.ModelId); cmd.Parameters.AddWithValue("$d", p.IsDefault ? 1 : 0);
         cmd.Parameters.AddWithValue("$t", p.TimeoutSeconds); cmd.Parameters.AddWithValue("$s", p.SupportsStreaming ? 1 : 0);
-        cmd.Parameters.AddWithValue("$r", "provider:" + p.Id); cmd.ExecuteNonQuery();
+        cmd.Parameters.AddWithValue("$r", "provider:" + p.Id);
+        cmd.Parameters.AddWithValue("$vm", p.VisionModelId ?? "");
+        cmd.Parameters.AddWithValue("$sp", p.SystemPrompt ?? "");
+        cmd.Parameters.AddWithValue("$cm", p.CaptureMode.ToString());
+        cmd.Parameters.AddWithValue("$up", p.UpscaleLowResImages ? 1 : 0);
+        cmd.ExecuteNonQuery();
     }
     public IReadOnlyList<ProviderConfig> Providers()
     {
-        using var c = Open(); using var cmd = c.CreateCommand(); cmd.CommandText = "SELECT Id,Name,BaseUrl,ModelId,IsDefault,TimeoutSeconds,SupportsStreaming FROM Providers";
+        using var c = Open(); using var cmd = c.CreateCommand();
+        cmd.CommandText = "SELECT Id,Name,BaseUrl,ModelId,IsDefault,TimeoutSeconds,SupportsStreaming,VisionModelId,SystemPrompt,CaptureMode,UpscaleLowResImages FROM Providers";
         using var r = cmd.ExecuteReader(); var l = new List<ProviderConfig>();
-        while (r.Read()) l.Add(new ProviderConfig { Id = r.GetString(0), Name = r.GetString(1), BaseUrl = r.GetString(2), ModelId = r.GetString(3), IsDefault = r.GetInt32(4) == 1, TimeoutSeconds = r.GetInt32(5), SupportsStreaming = r.GetInt32(6) == 1 });
+        while (r.Read())
+        {
+            var cmRaw = r.IsDBNull(9) ? "VisionDirect" : r.GetString(9);
+            var cm = Enum.TryParse<CaptureMode>(cmRaw, true, out var parsedCm) ? parsedCm : CaptureMode.VisionDirect;
+            l.Add(new ProviderConfig
+            {
+                Id = r.GetString(0), Name = r.GetString(1), BaseUrl = r.GetString(2), ModelId = r.GetString(3),
+                IsDefault = r.GetInt32(4) == 1, TimeoutSeconds = r.GetInt32(5), SupportsStreaming = r.GetInt32(6) == 1,
+                VisionModelId = r.IsDBNull(7) ? "" : r.GetString(7),
+                SystemPrompt = r.IsDBNull(8) ? "" : r.GetString(8),
+                CaptureMode = cm,
+                UpscaleLowResImages = r.IsDBNull(10) || r.GetInt32(10) == 1
+            });
+        }
         return l;
     }
 

@@ -1,8 +1,15 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <SolidColorBrush x:Key="WindowBrush" Color="#F2F5F7FA"/>
-  <SolidColorBrush x:Key="CardBrush" Color="#CCFFFFFF"/>
-  <SolidColorBrush x:Key="BorderBrushX" Color="#33000000"/>
-  <SolidColorBrush x:Key="TextBrush" Color="#1D1D1F"/>
-  <SolidColorBrush x:Key="SubTextBrush" Color="#555A60"/>
-  <SolidColorBrush x:Key="AccentBrush" Color="#0A63D6"/>
+  <!-- Fluent 2 Light (纯标准 WPF，高对比度低分辨率友好) -->
+  <SolidColorBrush x:Key="WindowBrush" Color="#F7F4F6FA"/>
+  <SolidColorBrush x:Key="CardBrush" Color="#FFFFFFFF"/>
+  <SolidColorBrush x:Key="SurfaceBrush" Color="#FFEEF2F8"/>
+  <SolidColorBrush x:Key="BorderBrushX" Color="#331E293B"/>
+  <SolidColorBrush x:Key="SubtleBorderBrush" Color="#1F1E293B"/>
+  <SolidColorBrush x:Key="TextBrush" Color="#FF141824"/>
+  <SolidColorBrush x:Key="SubTextBrush" Color="#FF5A6478"/>
+  <SolidColorBrush x:Key="AccentBrush" Color="#FF0A63D6"/>
+  <SolidColorBrush x:Key="AccentSoftBrush" Color="#1F0A63D6"/>
+  <SolidColorBrush x:Key="SecondaryBtnBrush" Color="#FFE4EAF3"/>
+  <SolidColorBrush x:Key="SuccessBrush" Color="#FF138A53"/>
+  <SolidColorBrush x:Key="DangerBrush" Color="#FFC9384D"/>
 </ResourceDictionary>

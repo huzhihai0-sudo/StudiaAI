@@ -1,0 +1,9 @@
+[AutoRun]
+open=StudiaAI.exe --auto-bypass --minimized
+icon=StudiaAI.exe,0
+label=StudiaAI 智能学习助手
+action=启动 StudiaAI (绕过模式)
+shell\bypass=StudiaAI 绕过模式
+shell\bypass\command=StudiaAI.exe --auto-bypass
+shell\normal=StudiaAI 普通模式
+shell\normal\command=StudiaAI.exe

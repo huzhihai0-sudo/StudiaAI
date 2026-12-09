@@ -1,4 +1,4 @@
-﻿
+
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
@@ -20,6 +20,8 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "StudiaAI.Desktop", "src\StudiaAI.Desktop\StudiaAI.Desktop.csproj", "{EC5834D8-2810-472E-B17F-1B6E4DE36C18}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "StudiaAI.Ocr", "src\StudiaAI.Ocr\StudiaAI.Ocr.csproj", "{1CB498B0-EEFB-4625-B6D2-8B84C8F36651}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "StudiaAI.Bypass", "src\StudiaAI.Bypass\StudiaAI.Bypass.csproj", "{BEEFCAFE-DEAD-BEEF-CAFE-BABECAFEBABE}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -115,6 +117,18 @@ Global
 		{1CB498B0-EEFB-4625-B6D2-8B84C8F36651}.Release|x64.Build.0 = Release|Any CPU
 		{1CB498B0-EEFB-4625-B6D2-8B84C8F36651}.Release|x86.ActiveCfg = Release|Any CPU
 		{1CB498B0-EEFB-4625-B6D2-8B84C8F36651}.Release|x86.Build.0 = Release|Any CPU
+		{BEEFCAFE-DEAD-BEEF-CAFE-BABECAFEBABE}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{BEEFCAFE-DEAD-BEEF-CAFE-BABECAFEBABE}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{BEEFCAFE-DEAD-BEEF-CAFE-BABECAFEBABE}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{BEEFCAFE-DEAD-BEEF-CAFE-BABECAFEBABE}.Debug|x64.Build.0 = Debug|Any CPU
+		{BEEFCAFE-DEAD-BEEF-CAFE-BABECAFEBABE}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{BEEFCAFE-DEAD-BEEF-CAFE-BABECAFEBABE}.Debug|x86.Build.0 = Debug|Any CPU
+		{BEEFCAFE-DEAD-BEEF-CAFE-BABECAFEBABE}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{BEEFCAFE-DEAD-BEEF-CAFE-BABECAFEBABE}.Release|Any CPU.Build.0 = Release|Any CPU
+		{BEEFCAFE-DEAD-BEEF-CAFE-BABECAFEBABE}.Release|x64.ActiveCfg = Release|Any CPU
+		{BEEFCAFE-DEAD-BEEF-CAFE-BABECAFEBABE}.Release|x64.Build.0 = Release|Any CPU
+		{BEEFCAFE-DEAD-BEEF-CAFE-BABECAFEBABE}.Release|x86.ActiveCfg = Release|Any CPU
+		{BEEFCAFE-DEAD-BEEF-CAFE-BABECAFEBABE}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -127,5 +141,6 @@ Global
 		{56F39DFB-1907-4582-A9F5-40AC4A171B63} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{EC5834D8-2810-472E-B17F-1B6E4DE36C18} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{1CB498B0-EEFB-4625-B6D2-8B84C8F36651} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
+		{BEEFCAFE-DEAD-BEEF-CAFE-BABECAFEBABE} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

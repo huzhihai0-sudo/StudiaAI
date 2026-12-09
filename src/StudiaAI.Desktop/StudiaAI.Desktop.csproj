@@ -17,5 +17,12 @@
     <ProjectReference Include="..\StudiaAI.Storage\StudiaAI.Storage.csproj" />
     <ProjectReference Include="..\StudiaAI.LocalBridge\StudiaAI.LocalBridge.csproj" />
     <ProjectReference Include="..\StudiaAI.Ocr\StudiaAI.Ocr.csproj" />
+    <ProjectReference Include="..\StudiaAI.Bypass\StudiaAI.Bypass.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="appsettings.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 </Project>

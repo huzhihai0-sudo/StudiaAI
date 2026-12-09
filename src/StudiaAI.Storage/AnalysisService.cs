@@ -10,13 +10,16 @@ public sealed record AnalysisEvent(AnalysisStatus Status, Question Question, str
 /// <summary>编排:规范化 → 指纹去重 → (缓存|AI 流式) → 解析 → 入库 → 事件。事件驱动,无轮询。</summary>
 public sealed class AnalysisService
 {
-    readonly Database _db; readonly Func<IAiProvider> _provider; readonly string _model;
+    readonly Database _db; readonly Func<IAiProvider> _provider; readonly Func<string> _model;
     readonly QuestionGate _gate = new();
     CancellationTokenSource? _current;
     public event Action<AnalysisEvent>? Changed;
 
     public AnalysisService(Database db, Func<IAiProvider> provider, string modelLabel = "")
-    { _db = db; _provider = provider; _model = modelLabel; _gate.Preload(db.AllFingerprints()); }
+        : this(db, provider, () => modelLabel) { }
+
+    public AnalysisService(Database db, Func<IAiProvider> provider, Func<string> modelLabelProvider)
+    { _db = db; _provider = provider; _model = modelLabelProvider; _gate.Preload(db.AllFingerprints()); }
 
     public void Cancel() => _current?.Cancel();
 
@@ -46,8 +49,14 @@ public sealed class AnalysisService
                 Emit(new(AnalysisStatus.Streaming, q, fp, PartialText: sb.ToString()));
             }
             var ans = AnswerParser.Parse(sb.ToString(), usage);
-            _db.SaveResult(q, fp, ans, p.Name, _model, sw.ElapsedMilliseconds);
-            Emit(new(AnalysisStatus.Completed, q, fp, Answer: ans));
+            var qToSave = q;
+            if (q.HasImage && (string.IsNullOrWhiteSpace(q.Stem) || q.Stem.StartsWith("[截图识图]", StringComparison.Ordinal)))
+            {
+                var summary = ExtractRecognizedStem(ans.Explanation);
+                if (!string.IsNullOrWhiteSpace(summary)) qToSave = q with { Stem = summary };
+            }
+            _db.SaveResult(qToSave, fp, ans, p.Name, _model(), sw.ElapsedMilliseconds);
+            Emit(new(AnalysisStatus.Completed, qToSave, fp, Answer: ans));
         }
         catch (OperationCanceledException) { _gate.Forget(fp); Emit(new(AnalysisStatus.Cancelled, q, fp)); }
         catch (AiException e) when (e.Kind == AiErrorKind.Cancelled) { _gate.Forget(fp); Emit(new(AnalysisStatus.Cancelled, q, fp)); }
@@ -57,6 +66,19 @@ public sealed class AnalysisService
             _db.Log("error", $"{e.Kind}: {e.Message}");
             Emit(new(AnalysisStatus.Failed, q, fp, Error: e.Message));
         }
+    }
+
+    static string ExtractRecognizedStem(string explanation)
+    {
+        if (string.IsNullOrWhiteSpace(explanation)) return "";
+        const string marker = "【题干还原】";
+        int idx = explanation.IndexOf(marker, StringComparison.Ordinal);
+        if (idx < 0) return "";
+        var rest = explanation[(idx + marker.Length)..].Trim();
+        int next = rest.IndexOf('【');
+        if (next > 0) rest = rest[..next].Trim();
+        var oneLine = rest.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        return oneLine.Length > 160 ? oneLine[..160] + "…" : oneLine;
     }
 
     void Emit(AnalysisEvent e) => Changed?.Invoke(e);

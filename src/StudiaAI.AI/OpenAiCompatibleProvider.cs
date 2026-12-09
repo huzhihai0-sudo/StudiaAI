@@ -34,21 +34,40 @@ public sealed class OpenAiCompatibleProvider : IAiProvider
         return req;
     }
 
-    object Body(IEnumerable<object> messages, bool stream)
+    object Body(string modelId, IEnumerable<object> messages, bool stream)
     {
-        var d = new Dictionary<string, object?> { ["model"] = _cfg.ModelId, ["messages"] = messages, ["stream"] = stream };
+        var d = new Dictionary<string, object?> { ["model"] = modelId, ["messages"] = messages, ["stream"] = stream };
         if (stream) d["stream_options"] = new { include_usage = true };
         if (_cfg.Temperature is { } t) d["temperature"] = t;
         if (_cfg.MaxTokens is { } m) d["max_tokens"] = m;
         return d;
     }
 
+    string ResolveModel(bool vision)
+    {
+        var model = vision && !string.IsNullOrWhiteSpace(_cfg.VisionModelId)
+            ? _cfg.VisionModelId.Trim()
+            : _cfg.ModelId.Trim();
+        if (string.IsNullOrWhiteSpace(model))
+            throw new AiException(AiErrorKind.NotConfigured, vision ? "未配置视觉模型 ID（Vision Model ID / Model ID）。" : "未配置 Model ID。");
+        return model;
+    }
+
+    string ResolveSystemPrompt(bool vision)
+    {
+        if (!string.IsNullOrWhiteSpace(_cfg.SystemPrompt))
+            return _cfg.SystemPrompt.Trim();
+        return vision ? AnswerParser.TeacherVisionSystemPrompt : AnswerParser.SystemPrompt;
+    }
+
+    // 1x1 像素合法 PNG，用于快速验证接口是否真正支持多模态 image_url
+    const string TinyTestPngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8b8AAAAASUVORK5CYII=";
+
     public async Task<string> TestConnectionAsync(CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(_cfg.ModelId)) throw new AiException(AiErrorKind.NotConfigured, "未配置 Model ID。");
+        var model = ResolveModel(vision: false);
         var msgs = new object[] { new { role = "user", content = "ping" } };
-        var sb = new StringBuilder();
-        var body = Body(msgs, false);
+        var body = Body(model, msgs, false);
         using var resp = await SendWithRetryAsync(() => Build(body), HttpCompletionOption.ResponseContentRead, ct);
         var txt = await resp.Content.ReadAsStringAsync(ct);
         try { using var d = JsonDocument.Parse(txt); return d.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString() ?? ""; }
@@ -56,15 +75,58 @@ public sealed class OpenAiCompatibleProvider : IAiProvider
         { throw new AiException(AiErrorKind.Incompatible, "服务返回内容不符合 OpenAI Chat Completions 格式。", null, e); }
     }
 
-    public async IAsyncEnumerable<StreamChunk> StreamAsync(Question q, [EnumeratorCancellation] CancellationToken ct)
+    public async Task<string> TestVisionConnectionAsync(CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(_cfg.ModelId)) throw new AiException(AiErrorKind.NotConfigured, "未配置 Model ID。");
+        var model = ResolveModel(vision: true);
         var msgs = new object[]
         {
-            new { role = "system", content = AnswerParser.SystemPrompt },
-            new { role = "user", content = AnswerParser.BuildUserPrompt(q) },
+            new
+            {
+                role = "user",
+                content = new object[]
+                {
+                    new { type = "text", text = "这是一张视觉接口连通性测试图，请只回复 OK。" },
+                    new { type = "image_url", image_url = new { url = $"data:image/png;base64,{TinyTestPngBase64}" } }
+                }
+            }
         };
-        var body = Body(msgs, _cfg.SupportsStreaming);
+        var body = Body(model, msgs, false);
+        using var resp = await SendWithRetryAsync(() => Build(body), HttpCompletionOption.ResponseContentRead, ct);
+        var txt = await resp.Content.ReadAsStringAsync(ct);
+        try { using var d = JsonDocument.Parse(txt); return d.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString() ?? ""; }
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException)
+        { throw new AiException(AiErrorKind.Incompatible, "视觉接口返回内容不符合 OpenAI 多模态格式。", null, e); }
+    }
+
+    public async IAsyncEnumerable<StreamChunk> StreamAsync(Question q, [EnumeratorCancellation] CancellationToken ct)
+    {
+        bool vision = q.HasImage;
+        var model = ResolveModel(vision);
+        object userContent;
+        if (vision)
+        {
+            var b64 = Convert.ToBase64String(q.ImageBytes!);
+            var mime = string.IsNullOrWhiteSpace(q.ImageMimeType) ? "image/png" : q.ImageMimeType;
+            var instruction = string.IsNullOrWhiteSpace(q.Stem) || q.Stem.StartsWith("[截图识图]", StringComparison.Ordinal)
+                ? "请仔细识别图片中的题目，并作为老师完整解析、给出最终答案和核心知识点。"
+                : $"请结合题目截图和以下补充说明，作为老师完整解析并作答：\n{AnswerParser.BuildUserPrompt(q)}";
+            userContent = new object[]
+            {
+                new { type = "text", text = instruction },
+                new { type = "image_url", image_url = new { url = $"data:{mime};base64,{b64}" } }
+            };
+        }
+        else
+        {
+            userContent = AnswerParser.BuildUserPrompt(q);
+        }
+
+        var msgs = new object[]
+        {
+            new { role = "system", content = ResolveSystemPrompt(vision) },
+            new { role = "user", content = userContent },
+        };
+        var body = Body(model, msgs, _cfg.SupportsStreaming);
         using var resp = await SendWithRetryAsync(() => Build(body), HttpCompletionOption.ResponseHeadersRead, ct);
 
         if (!_cfg.SupportsStreaming)
