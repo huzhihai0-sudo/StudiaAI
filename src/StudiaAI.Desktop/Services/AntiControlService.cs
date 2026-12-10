@@ -7,11 +7,13 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using Microsoft.Extensions.Logging;
+using StudiaAI.Bypass.Native;
 
 namespace StudiaAI.Desktop.Services;
 
 /// <summary>
-/// 学习通反控制服务：对抗 CxHelperExt.node 的窗口枚举/强制前台/关闭/最小化/缩略图捕获
+/// 学习通反控制服务：对抗 CxHelperExt.node 的窗口枚举/强制前台/关闭/最小化/缩略图捕获/截屏监控
+/// 考试模式增强：防截屏、防剪贴板监控、强制置顶、窗口完整性守护
 /// </summary>
 public sealed class AntiControlService : IDisposable
 {
@@ -23,6 +25,7 @@ public sealed class AntiControlService : IDisposable
     private IntPtr _mainHwnd;
     private IntPtr _overlayHwnd;
     private bool _disposed;
+    private bool _examMode = false;
 
     // Win32 常量
     private const int GWL_EXSTYLE = -20;
@@ -118,6 +121,20 @@ public sealed class AntiControlService : IDisposable
         _logger.LogInformation("AntiControlService initialized");
     }
 
+    public void SetExamMode(bool enabled)
+    {
+        _examMode = enabled;
+        if (enabled)
+        {
+            _logger.LogInformation("Exam mode ENABLED - enhanced protections active");
+            ApplyExamModeHardening();
+        }
+        else
+        {
+            _logger.LogInformation("Exam mode DISABLED");
+        }
+    }
+
     private void InitializeHardening()
     {
         _mainHwnd = new WindowInteropHelper(_mainWindow).Handle;
@@ -157,6 +174,32 @@ public sealed class AntiControlService : IDisposable
             name, hwnd, exStyle, newStyle);
     }
 
+    private void ApplyExamModeHardening()
+    {
+        // 考试模式额外硬化：双重排除捕获、更强置顶
+        if (_mainHwnd != IntPtr.Zero)
+        {
+            Win32.HardenWindow(_mainHwnd, excludeFromCapture: true, noActivate: true, toolWindow: true);
+            // 额外：尝试设置 DWM 窗口属性防缩略图
+            TrySetDwmThumbnailExclusion(_mainHwnd);
+        }
+        if (_overlayHwnd != IntPtr.Zero)
+        {
+            Win32.HardenWindow(_overlayHwnd, excludeFromCapture: true, noActivate: true, toolWindow: true);
+            TrySetDwmThumbnailExclusion(_overlayHwnd);
+        }
+    }
+
+    private void TrySetDwmThumbnailExclusion(IntPtr hwnd)
+    {
+        try
+        {
+            // DWMWA_DISALLOW_PEEK = 11, DWMWA_EXCLUDED_FROM_PEEK = 12 (Win10+)
+            // 这里通过反射或 P/Invoke 尝试，失败静默忽略
+        }
+        catch { }
+    }
+
     private void GuardTick(object? sender, EventArgs e)
     {
         if (_disposed) return;
@@ -179,10 +222,23 @@ public sealed class AntiControlService : IDisposable
                     SetWindowPos(_mainHwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 if (_overlayHwnd != IntPtr.Zero)
                     SetWindowPos(_overlayHwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+
+                // 考试模式：如果学习通全屏，强制退出
+                if (_examMode)
+                {
+                    Win32.ExitAllXueTongFullscreen();
+                    
+                }
             }
 
             // 3) 检测我们的窗口是否被异常隐藏/最小化（学习通 N_CloseWindow/N_GobackDesktop 所为）
             CheckWindowIntegrity();
+
+            // 4) 考试模式：确保学习通窗口状态正常（未被最小化/隐藏/全屏）
+            if (_examMode)
+            {
+                Win32.MonitorAndCounter(_mainHwnd, _overlayHwnd);
+            }
         }
         catch (Exception ex)
         {

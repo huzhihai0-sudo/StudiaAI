@@ -1,0 +1,17 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- 学习通 Windows 版风格：白底卡片 + #0099FF 超星蓝 + 浅灰背景 -->
+  <SolidColorBrush x:Key="WindowBrush" Color="#FFF0F3F7"/>           <!-- 浅灰背景 -->
+  <SolidColorBrush x:Key="CardBrush" Color="#FFFFFFFF"/>            <!-- 白卡片 -->
+  <SolidColorBrush x:Key="SurfaceBrush" Color="#FFF5F7FA"/>         <!-- 稍深表面 -->
+  <SolidColorBrush x:Key="BorderBrushX" Color="#FF0099FF"/>         <!-- 超星蓝主边框 -->
+  <SolidColorBrush x:Key="SubtleBorderBrush" Color="#FFE0E6ED"/>    <!-- 浅灰分割线 -->
+  <SolidColorBrush x:Key="TextBrush" Color="#FF1A1D21"/>            <!-- 主文字 -->
+  <SolidColorBrush x:Key="SubTextBrush" Color="#FF8A92A0"/>         <!-- 次要文字 -->
+  <SolidColorBrush x:Key="AccentBrush" Color="#FF0099FF"/>          <!-- 超星蓝强调 -->
+  <SolidColorBrush x:Key="AccentSoftBrush" Color="#1A0099FF"/>      <!-- 超星蓝 10% -->
+  <SolidColorBrush x:Key="SecondaryBtnBrush" Color="#FFF5F7FA"/>    <!-- 次要按钮底 -->
+  <SolidColorBrush x:Key="SuccessBrush" Color="#FF13C46E"/>         <!-- 成功绿 -->
+  <SolidColorBrush x:Key="DangerBrush" Color="#FFFF4D6A"/>          <!-- 危险红 -->
+  <SolidColorBrush x:Key="WarningBrush" Color="#FFFFAA00"/>         <!-- 警告橙 -->
+</ResourceDictionary>

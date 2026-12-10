@@ -4,17 +4,23 @@
         Title="框选识别区域"
         WindowStyle="None" AllowsTransparency="True" Topmost="True"
         ShowInTaskbar="False" ResizeMode="NoResize"
-        Background="#55000000" Cursor="Cross"
+        Background="#80000000" Cursor="Cross"
         KeyDown="Window_KeyDown">
   <Canvas x:Name="RootCanvas" Background="Transparent"
           MouseLeftButtonDown="Canvas_MouseDown"
           MouseMove="Canvas_MouseMove"
           MouseLeftButtonUp="Canvas_MouseUp"
           MouseRightButtonDown="Canvas_RightDown">
-    <Border Background="#CC1E1F24" CornerRadius="10" Padding="14,8" Canvas.Left="24" Canvas.Top="24">
-      <TextBlock Foreground="White" FontSize="14"
+    
+    <!-- 顶部提示栏 -->
+    <Border Background="#FF0099FF" CornerRadius="8" Padding="16,10" Canvas.Left="24" Canvas.Top="24"
+            Effect="{Binding RelativeSource={RelativeSource Self}, Converter={x:Null}}">
+      <TextBlock Foreground="White" FontSize="14" FontWeight="Medium"
                  Text="按住鼠标左键拖动框选题目区域，松开确认；按 Esc 或右键取消"/>
     </Border>
-    <Rectangle x:Name="SelectionRect" Stroke="#3D8BFF" StrokeThickness="2" Fill="#223D8BFF" Visibility="Collapsed"/>
+    
+    <!-- 选区矩形：超星蓝边框 + 半透明蓝填充 -->
+    <Rectangle x:Name="SelectionRect" Stroke="#FF0099FF" StrokeThickness="2.5" Fill="#220099FF" Visibility="Collapsed"
+               RenderOptions.EdgeMode="Aliased"/>
   </Canvas>
 </Window>

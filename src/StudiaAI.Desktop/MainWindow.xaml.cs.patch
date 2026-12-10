@@ -1,0 +1,37 @@
+--- a/src/StudiaAI.Desktop/MainWindow.xaml.cs
++++ b/src/StudiaAI.Desktop/MainWindow.xaml.cs
+@@ -465,7 +465,7 @@ namespace StudiaAI.Desktop;
+             SetStatus("文本连接成功", isOk: true);
+-            StyledDialog.Show(this, "文本接口连接成功！模型回复：\n" + (r.Length > 120 ? r[..120] : r), "连接测试", StyledDialog.DialogResult.OK, );
++            StyledDialog.Show(this, "文本接口连接成功！模型回复：\n" + (r.Length > 120 ? r[..120] : r), "连接测试", MessageBoxButton.OK, MessageBoxImage.Information);
+         }
+         catch (AiException ex)
+         {
+@@ -472,7 +472,7 @@ namespace StudiaAI.Desktop;
+             _db.Log("warn", "test: " + ex.Message);
+-            StyledDialog.Show(this, $"文本连接失败[{ex.Kind}]：\n{ex.Message}", "连接测试", StyledDialog.DialogResult.OK, );
++            StyledDialog.Show(this, $"文本连接失败[{ex.Kind}]：\n{ex.Message}", "连接测试", MessageBoxButton.OK, MessageBoxImage.Warning);
+         }
+     }
+ 
+@@ -484,7 +484,7 @@ namespace StudiaAI.Desktop;
+             SetStatus("视觉识图可用", isOk: true);
+-            StyledDialog.Show(this, "DeepSeek / 多模态视觉接口测试成功！模型回复：\n" + (r.Length > 120 ? r[..120] : r), "视觉测试", StyledDialog.DialogResult.OK, );
++            StyledDialog.Show(this, "DeepSeek / 多模态视觉接口测试成功！模型回复：\n" + (r.Length > 120 ? r[..120] : r), "视觉测试", MessageBoxButton.OK, MessageBoxImage.Information);
+         }
+         catch (AiException ex)
+         {
+@@ -491,7 +491,7 @@ namespace StudiaAI.Desktop;
+             _db.Log("warn", "test-vision: " + ex.Message);
+-            StyledDialog.Show(this, $"视觉接口测试失败[{ex.Kind}]：\n{ex.Message}\n\n请确认所选模型支持图片输入（image_url）。", "视觉测试", StyledDialog.DialogResult.OK, );
++            StyledDialog.Show(this, $"视觉接口测试失败[{ex.Kind}]：\n{ex.Message}\n\n请确认所选模型支持图片输入（image_url）。", "视觉测试", MessageBoxButton.OK, MessageBoxImage.Warning);
+         }
+     }
+ 
+@@ -865,7 +865,7 @@ namespace StudiaAI.Desktop;
+         }
+         void DeleteAll_Click(object s, RoutedEventArgs e)
+         {
+-        if (StyledDialog.Show(this, "确定删除全部历史与日志？此操作不可恢复。", "确认", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
++            if (StyledDialog.Show(this, "确定删除全部历史与日志？此操作不可恢复。", "确认", MessageBoxButton.YesNo, MessageBoxImage.Warning) != StyledDialog.DialogResult.Yes) return;
+         }

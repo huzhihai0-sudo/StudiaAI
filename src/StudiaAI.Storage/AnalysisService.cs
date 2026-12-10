@@ -7,19 +7,32 @@ namespace StudiaAI.Storage;
 public enum AnalysisStatus { Started, Streaming, Completed, Cached, Duplicate, Failed, Cancelled }
 public sealed record AnalysisEvent(AnalysisStatus Status, Question Question, string Fingerprint, string? PartialText = null, AnswerResult? Answer = null, string? Error = null);
 
-/// <summary>编排:规范化 → 指纹去重 → (缓存|AI 流式) → 解析 → 入库 → 事件。事件驱动,无轮询。</summary>
+/// <summary>
+/// 编排：规范化 → 指纹去重 → (缓存|Solver) → 解析 → 入库 → 事件
+/// 支持流式增量输出 + 极速缓存 + 智能路由
+/// </summary>
 public sealed class AnalysisService
 {
-    readonly Database _db; readonly Func<IAiProvider> _provider; readonly Func<string> _model;
+    readonly Database _db;
+    readonly Func<IAiProvider> _providerFactory;
+    readonly Func<string> _modelLabel;
     readonly QuestionGate _gate = new();
+    readonly ISolver? _solver;
     CancellationTokenSource? _current;
+    
     public event Action<AnalysisEvent>? Changed;
 
     public AnalysisService(Database db, Func<IAiProvider> provider, string modelLabel = "")
-        : this(db, provider, () => modelLabel) { }
+        : this(db, provider, () => modelLabel, null) { }
 
-    public AnalysisService(Database db, Func<IAiProvider> provider, Func<string> modelLabelProvider)
-    { _db = db; _provider = provider; _model = modelLabelProvider; _gate.Preload(db.AllFingerprints()); }
+    public AnalysisService(Database db, Func<IAiProvider> provider, Func<string> modelLabelProvider, ISolver? solver = null)
+    {
+        _db = db;
+        _providerFactory = provider;
+        _modelLabel = modelLabelProvider;
+        _solver = solver;
+        _gate.Preload(db.AllFingerprints());
+    }
 
     public void Cancel() => _current?.Cancel();
 
@@ -31,39 +44,82 @@ public sealed class AnalysisService
         {
             var cached = _db.FindCachedAnswer(fp);
             if (cached != null) { Emit(new(AnalysisStatus.Cached, q, fp, Answer: cached)); return; }
-            if (!_gate.TryAccept(q, false, out _)) { Emit(new(AnalysisStatus.Duplicate, q, fp)); return; }   // 同题正在处理中/刚处理过
+            if (!_gate.TryAccept(q, false, out _)) { Emit(new(AnalysisStatus.Duplicate, q, fp)); return; }
         }
         else _gate.TryAccept(q, true, out _);
 
         var old = Interlocked.Exchange(ref _current, CancellationTokenSource.CreateLinkedTokenSource(external));
         old?.Cancel();
-        var cts = _current!; var ct = cts.Token;
+        var cts = _current!; 
+        var ct = cts.Token;
         Emit(new(AnalysisStatus.Started, q, fp));
-        var sw = Stopwatch.StartNew(); var sb = new StringBuilder(); TokenUsage? usage = null;
+        var sw = Stopwatch.StartNew(); 
+        var sb = new StringBuilder(); 
+        TokenUsage? usage = null;
+        
         try
         {
-            var p = _provider();
-            await foreach (var c in p.StreamAsync(q, ct))
+            AnswerResult ans;
+            
+            // 优先使用 ISolver（极速模式）
+            if (_solver != null)
             {
-                sb.Append(c.Delta); if (c.Usage != null) usage = c.Usage;
-                Emit(new(AnalysisStatus.Streaming, q, fp, PartialText: sb.ToString()));
+                ans = await _solver.SolveAsync(q, ct);
+                
+                // 模拟流式输出给 UI
+                if (!string.IsNullOrEmpty(ans.Answer))
+                {
+                    var words = ans.Answer.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                    foreach (var word in words)
+                    {
+                        if (ct.IsCancellationRequested) break;
+                        sb.Append(word).Append(' ');
+                        Emit(new(AnalysisStatus.Streaming, q, fp, PartialText: sb.ToString()));
+                        await Task.Delay(5, ct);
+                    }
+                }
+                
+                if (!string.IsNullOrEmpty(ans.Explanation))
+                {
+                    sb.Append("\n\n").Append(ans.Explanation);
+                    Emit(new(AnalysisStatus.Streaming, q, fp, PartialText: sb.ToString()));
+                }
             }
-            var ans = AnswerParser.Parse(sb.ToString(), usage);
+            else
+            {
+                // 回退：原有流式模式
+                var p = _providerFactory();
+                await foreach (var c in p.StreamAsync(q, ct))
+                {
+                    sb.Append(c.Delta); 
+                    if (c.Usage != null) usage = c.Usage;
+                    Emit(new(AnalysisStatus.Streaming, q, fp, PartialText: sb.ToString()));
+                }
+                ans = AnswerParser.Parse(sb.ToString(), usage);
+            }
+            
             var qToSave = q;
             if (q.HasImage && (string.IsNullOrWhiteSpace(q.Stem) || q.Stem.StartsWith("[截图识图]", StringComparison.Ordinal)))
             {
                 var summary = ExtractRecognizedStem(ans.Explanation);
                 if (!string.IsNullOrWhiteSpace(summary)) qToSave = q with { Stem = summary };
             }
-            _db.SaveResult(qToSave, fp, ans, p.Name, _model(), sw.ElapsedMilliseconds);
+            
+            _db.SaveResult(qToSave, fp, ans, _providerFactory().Name, _modelLabel(), sw.ElapsedMilliseconds);
             Emit(new(AnalysisStatus.Completed, qToSave, fp, Answer: ans));
         }
         catch (OperationCanceledException) { _gate.Forget(fp); Emit(new(AnalysisStatus.Cancelled, q, fp)); }
         catch (AiException e) when (e.Kind == AiErrorKind.Cancelled) { _gate.Forget(fp); Emit(new(AnalysisStatus.Cancelled, q, fp)); }
         catch (AiException e)
         {
-            _gate.Forget(fp);   // 失败不应永久去重,允许重试
+            _gate.Forget(fp);
             _db.Log("error", $"{e.Kind}: {e.Message}");
+            Emit(new(AnalysisStatus.Failed, q, fp, Error: e.Message));
+        }
+        catch (Exception e)
+        {
+            _gate.Forget(fp);
+            _db.Log("error", $"Unexpected: {e.Message}");
             Emit(new(AnalysisStatus.Failed, q, fp, Error: e.Message));
         }
     }

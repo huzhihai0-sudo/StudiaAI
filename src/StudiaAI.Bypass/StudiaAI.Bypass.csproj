@@ -22,5 +22,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Resources\preload_bypass.js" />
     <EmbeddedResource Include="Resources\frida_bypass.js" />
+    <EmbeddedResource Include="Resources\preload_bypass_exam.js" />
+    <EmbeddedResource Include="Resources\frida_bypass_exam.js" />
   </ItemGroup>
 </Project>

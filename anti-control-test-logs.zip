@@ -1,0 +1,28 @@
+﻿<?xml version="1.0" encoding="utf-8"?><Error><Code>AuthenticationFailed</Code><Message>Server failed to authenticate the request. Make sure the value of Authorization header is formed correctly including the signature.
+RequestId:ccb26789-c01e-0077-0bee-8727fb000000
+Time:2026-12-09T15:03:49.5557743Z</Message><AuthenticationErrorDetail>Signature did not match. String to sign used was r
+2026-12-09T15:02:03Z
+2026-12-09T15:12:08Z
+/blob/productionresultssa12/actions-results/4fe82e77-5ee5-441b-b306-1d1d88736f29/workflow-job-run-8b98c8d0-e33c-567a-9c10-d93964936003/artifacts/e038a1c544855711b6b3a068341ae03003a4e5a42e087b897e4bd22dc74c07fc.zip
+ca7593d4-ee42-46cdXXXXXXXXXXXXXXXXXX
+398a6654-997b-47e9-b12b-9515b896bde
+2026-12-09T13:22:34Z
+2026-12-09T17:22:34Z
+b
+2025-11-05
+
+
+
+
+
+
+https
+2025-11-05
+b
+
+
+
+attachment; filename="anti-control-test-logs.zip"
+
+
+application/zip</AuthenticationErrorDetail></Error>

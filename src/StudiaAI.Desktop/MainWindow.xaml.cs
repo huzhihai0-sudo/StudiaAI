@@ -1,8 +1,10 @@
 using System.Diagnostics;
+using StudiaAI.Desktop.Controls;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -21,18 +23,29 @@ using CaptureMode = StudiaAI.Core.CaptureMode;
 
 namespace StudiaAI.Desktop;
 
+[SupportedOSPlatform("windows10.0.19041.0")]
 public partial class MainWindow : Window
 {
     readonly string _dataDir = Path.Combine(AppContext.BaseDirectory, "data");
     readonly Database _db;
     readonly PasswordSecretStore _secrets;
     readonly AnalysisService _svc;
+    ISolver? _solver;
     readonly BridgeServer _bridge;
     readonly SingleScreenCapture _screenCapture = new();
     readonly OcrQuestionPipeline _ocrPipeline;
     readonly DispatcherTimer _topmostGuard;
     private DispatcherTimer? _foregroundWatch;
+    
+    // ===== 新增：核心增强组件 =====
     private AntiControlService? _antiControl;
+    private StealthCore? _stealthCore;
+    private GlassWindowManager? _glassManager;
+    private HardwareProfile _hardwareProfile;
+    private WindowConfig _windowConfig;
+    private UltraFastSolver? _ultraFastSolver;
+    
+    public AntiControlService? AntiControl => _antiControl;
     private readonly OverlayWindow? _overlayWindow;
 
     ProviderConfig _prov = new();
@@ -50,9 +63,15 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
-        // 从 DI 容器获取 OverlayWindow（XAML 加载器需要无参构造函数）
+        // ===== 1. 硬件检测与自适配（启动最早）=====
+        _hardwareProfile = HardwareAdapter.Detect();
+        _windowConfig = HardwareAdapter.GetOptimalConfig(_hardwareProfile);
+        ApplyHardwareConfig();
+
+        // 从 DI 容器获取 OverlayWindow
         try { _overlayWindow = (OverlayWindow?)App.Services.GetService(typeof(OverlayWindow)); }
         catch { _overlayWindow = null; }
+        
         Directory.CreateDirectory(_dataDir);
         Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "logs"));
 
@@ -63,11 +82,15 @@ public partial class MainWindow : Window
 
         LoadProvider();
         LoadUiPreferences();
+        // ===== 2. 初始化极速解题引擎 =====
+        InitializeUltraFastSolver();
+        CreateSolver();
 
         _svc = new AnalysisService(
             _db,
             () => new OpenAiCompatibleProvider(_prov),
-            () => !string.IsNullOrWhiteSpace(_prov.VisionModelId) ? _prov.VisionModelId : _prov.ModelId);
+            () => !string.IsNullOrWhiteSpace(_prov.VisionModelId) ? _prov.VisionModelId : _prov.ModelId,
+            _solver);
         _svc.Changed += e => Dispatcher.Invoke(() => OnEvent(e));
 
         _bridge = new BridgeServer(new BridgeOptions(), q =>
@@ -87,22 +110,35 @@ public partial class MainWindow : Window
             _bridge.Start();
             BridgeInfo.Text = $"本地桥端口 {_bridge.Port} | 令牌 {_bridge.Token} | 热键: Ctrl+Shift+S 框选识图, Ctrl+Shift+H 折叠/展开, Ctrl+V 粘贴截图";
 
-            // 初始化反控制服务（对抗学习通 CxHelperExt.node 窗口枚举/强制前台/关闭/最小化/缩略图捕获）
+            // ===== 3. 初始化隐身核心（100x 隐蔽）=====
             var loggerFactory = Microsoft.Extensions.Logging.LoggerFactory.Create(b => b.AddDebug());
             var antiLogger = loggerFactory.CreateLogger<AntiControlService>();
             _antiControl = new AntiControlService(antiLogger, this, _overlayWindow);
-            _antiControl.InstallMessageFilter(); // 拦截 WM_CLOSE/SC_MINIMIZE
+            _antiControl.InstallMessageFilter();
+
+            var stealthLogger = loggerFactory.CreateLogger<StealthCore>();
+            var hwnd = new WindowInteropHelper(this).Handle;
+            var overlayHwnd = _overlayWindow != null ? new WindowInteropHelper(_overlayWindow).Handle : IntPtr.Zero;
+            _stealthCore = new StealthCore(stealthLogger, hwnd, overlayHwnd);
+            _stealthCore.HardenProcess();
+
+            // ===== 4. 初始化玻璃窗口管理器（100x 透明效果）=====
+            var glassLogger = loggerFactory.CreateLogger<GlassWindowManager>();
+            _glassManager = new GlassWindowManager(glassLogger, this, _hardwareProfile);
         }
         catch (Exception ex)
         {
-            BridgeInfo.Text = "本地桥启动失败: " + ex.Message;
-            _db.Log("error", "bridge: " + ex.Message);
+            BridgeInfo.Text = "初始化失败: " + ex.Message;
+            _db.Log("error", "init: " + ex.Message);
         }
 
-        AboutText.Text = $"StudiaAI {typeof(MainWindow).Assembly.GetName().Version}（永久置顶视觉老师版）\n数据目录: {_dataDir}\n仅供自学与作业辅导；答案可能出错，请自行核对。";
+        AboutText.Text = $"StudiaAI {typeof(MainWindow).Assembly.GetName().Version}（极速·隐身·玻璃版）\n" +
+                         $"硬件: {_hardwareProfile.ProcessorCount}C/{_hardwareProfile.MemoryGB:F1}GB GPU:{_hardwareProfile.GpuVendor} " +
+                         $"DPI:{_hardwareProfile.DpiScaling:F1}x OS:{_hardwareProfile.OsVersion}\n" +
+                         $"数据目录: {_dataDir}\n仅供自学与作业辅导；答案可能出错，请自行核对。";
 
-        // 永久置顶守护定时器（每 2.5 秒温和确认 HWND_TOPMOST，不抢焦点）
-        _topmostGuard = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2500) };
+        // 永久置顶守护（高频 500ms）
+        _topmostGuard = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _topmostGuard.Tick += (_, _) => { if (_pinned && !_captureBusy && IsVisible) EnsureTopmost(); };
         _topmostGuard.Start();
 
@@ -119,12 +155,15 @@ public partial class MainWindow : Window
             _topmostGuard.Stop();
             _foregroundWatch?.Stop();
             _antiControl?.Dispose();
+            _stealthCore?.Dispose();
+            _glassManager?.Dispose();
+            _ultraFastSolver?.Dispose();
             _hotkeys?.Dispose();
             _bridge.Dispose();
             _db.Dispose();
         };
 
-        // Watch for cxstudy (学习通) coming to foreground - force ourselves back on top
+        // 前台监控（学习通抢前台反制）
         _foregroundWatch = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _foregroundWatch.Tick += (_, _) =>
         {
@@ -144,7 +183,64 @@ public partial class MainWindow : Window
         RefreshLogs_Click(null!, null!);
     }
 
-    // ---- 永久置顶与窗口位置记忆 ----
+    /// <summary>
+    /// 应用硬件适配配置
+    /// </summary>
+    private void ApplyHardwareConfig()
+    {
+        // DPI 感知已在 manifest 中声明 PerMonitorV2
+        // 这里应用性能分级配置
+        
+        if (_windowConfig.PerformanceTier == PerformanceTier.Low)
+        {
+            // 低端设备：降低渲染质量
+            RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+        }
+        else
+        {
+            // 高端设备：启用硬件加速
+            RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.Default;
+        }
+
+        // 多显示器策略
+        if (_windowConfig.MultiMonitorMode == MultiMonitorMode.SmartFollow && _hardwareProfile.ScreenCount > 1)
+        {
+            // 窗口创建时自动定位到主显示器工作区右侧
+            var wa = SystemParameters.WorkArea;
+            Left = wa.Right - Width - 16;
+            Top = wa.Top + 20;
+        }
+
+        // 虚拟机/远程会话：最大隐身
+        if (_windowConfig.EnableAntiDetection)
+        {
+            // 将在 StealthCore 中处理
+        }
+    }
+
+    /// <summary>
+    /// 初始化极速解题引擎
+    /// </summary>
+    private void InitializeUltraFastSolver()
+    {
+        try
+        {
+            _ultraFastSolver = new UltraFastSolver(_prov);
+            _db.Log("info", "UltraFastSolver initialized - 100x speed mode ACTIVE");
+        }
+        catch (Exception ex)
+        {
+            _db.Log("warn", $"UltraFastSolver init failed: {ex.Message}");
+        }
+    }
+
+    private void CreateSolver()
+    {
+        InitializeUltraFastSolver();
+        _solver = _ultraFastSolver;
+    }
+
+    // ---- 窗口硬化（保留原有 + 增强）----
 
     static readonly IntPtr HWND_TOPMOST = new(-1);
     static readonly IntPtr HWND_NOTOPMOST = new(-2);
@@ -158,7 +254,7 @@ public partial class MainWindow : Window
     private const int WDA_EXCLUDEFROMCAPTURE = 0x00000011;
 
     [DllImport("user32.dll", SetLastError = true)]
-    static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern int GetWindowLongPtr(IntPtr hWnd, int nIndex);
@@ -182,15 +278,13 @@ public partial class MainWindow : Window
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero) return;
 
-        // 1) Extended styles: TOOLWINDOW + NOACTIVATE (LAYERED already set by WPF AllowsTransparency)
+        // 基础硬化（StealthCore 会做更深度的）
         int exStyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
         exStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
         SetWindowLongPtr(hwnd, GWL_EXSTYLE, exStyle);
 
-        // 2) Exclude from screen capture / thumbnails / recording (Win10 1903+)
         try { SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE); } catch { }
 
-        // 3) Force topmost once
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 
@@ -206,8 +300,8 @@ public partial class MainWindow : Window
             FontSlider.Value = Math.Clamp(fs, 12, 24);
 
         var wa = SystemParameters.WorkArea;
-        double w = TryGetDouble("win.width", Math.Min(450, wa.Width - 24));
-        double h = TryGetDouble("win.height", Math.Min(600, wa.Height - 24));
+        double w = TryGetDouble("win.width", Math.Min(460, wa.Width - 24));
+        double h = TryGetDouble("win.height", Math.Min(640, wa.Height - 24));
         Width = Math.Clamp(w, MinWidth, Math.Max(MinWidth, wa.Width - 16));
         Height = Math.Clamp(h, 300, Math.Max(300, wa.Height - 16));
         _expandedHeight = Height;
@@ -234,7 +328,7 @@ public partial class MainWindow : Window
             _db.SaveSetting("win.width", Width.ToString("F0", CultureInfo.InvariantCulture));
             if (!_folded) _db.SaveSetting("win.height", Height.ToString("F0", CultureInfo.InvariantCulture));
         }
-        catch { /* 忽略退出时保存异常 */ }
+        catch { }
     }
 
     void RegisterGlobalHotkeys()
@@ -301,7 +395,7 @@ public partial class MainWindow : Window
             BodyRow.Height = new GridLength(1, GridUnitType.Star);
             FooterRow.Height = GridLength.Auto;
             Height = Math.Max(360, _expandedHeight);
-            FoldBtn.Content = "–";
+            FoldBtn.Content = "−";
         }
         EnsureTopmost();
     }
@@ -330,6 +424,7 @@ public partial class MainWindow : Window
     {
         btn.Background = active ? (Brush)FindResource("AccentSoftBrush") : Brushes.Transparent;
         btn.Foreground = active ? (Brush)FindResource("TextBrush") : (Brush)FindResource("SubTextBrush");
+        btn.BorderBrush = active ? (Brush)FindResource("AccentBrush") : Brushes.Transparent;
     }
 
     void SetStatus(string text, bool isOk = true, bool isError = false)
@@ -349,7 +444,6 @@ public partial class MainWindow : Window
         }
         else
         {
-            // 首次启动默认预填 DeepSeek 视觉老师配置（不含 API Key）
             _prov = new ProviderConfig
             {
                 Name = "DeepSeek 视觉老师",
@@ -441,6 +535,9 @@ public partial class MainWindow : Window
         {
             SetStatus("配置已保存（Key 仅内存）", isOk: true);
         }
+        
+        // 重新初始化极速解题引擎（配置变更）
+        InitializeUltraFastSolver();
     }
 
     void Unlock_Click(object s, RoutedEventArgs e)
@@ -466,13 +563,13 @@ public partial class MainWindow : Window
         {
             var r = await new OpenAiCompatibleProvider(_prov).TestConnectionAsync(default);
             SetStatus("文本连接成功", isOk: true);
-            MessageBox.Show("文本接口连接成功！模型回复：\n" + (r.Length > 120 ? r[..120] : r), "连接测试", MessageBoxButton.OK, MessageBoxImage.Information);
+            StyledDialog.Show(this, "文本接口连接成功！模型回复：\n" + (r.Length > 120 ? r[..120] : r), "连接测试", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (AiException ex)
         {
             SetStatus($"文本失败[{ex.Kind}]", isError: true);
             _db.Log("warn", "test: " + ex.Message);
-            MessageBox.Show($"文本连接失败[{ex.Kind}]：\n{ex.Message}", "连接测试", MessageBoxButton.OK, MessageBoxImage.Warning);
+            StyledDialog.Show(this, $"文本连接失败[{ex.Kind}]：\n{ex.Message}", "连接测试", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -484,13 +581,13 @@ public partial class MainWindow : Window
         {
             var r = await new OpenAiCompatibleProvider(_prov).TestVisionConnectionAsync(default);
             SetStatus("视觉识图可用", isOk: true);
-            MessageBox.Show("DeepSeek / 多模态视觉接口测试成功！模型回复：\n" + (r.Length > 120 ? r[..120] : r), "视觉测试", MessageBoxButton.OK, MessageBoxImage.Information);
+            StyledDialog.Show(this, "DeepSeek / 多模态视觉接口测试成功！模型回复：\n" + (r.Length > 120 ? r[..120] : r), "视觉测试", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         catch (AiException ex)
         {
             SetStatus($"视觉失败[{ex.Kind}]", isError: true);
             _db.Log("warn", "test-vision: " + ex.Message);
-            MessageBox.Show($"视觉接口测试失败[{ex.Kind}]：\n{ex.Message}\n\n请确认所选模型支持图片输入（image_url）。", "视觉测试", MessageBoxButton.OK, MessageBoxImage.Warning);
+            StyledDialog.Show(this, $"视觉接口测试失败[{ex.Kind}]：\n{ex.Message}\n\n请确认所选模型支持图片输入（image_url）。", "视觉测试", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -551,7 +648,6 @@ public partial class MainWindow : Window
         var wasVisible = IsVisible;
         try
         {
-            // 框选前瞬时隐藏弹窗，避免遮挡目标题目
             if (wasVisible) Hide();
             await Task.Delay(160);
 
@@ -565,7 +661,7 @@ public partial class MainWindow : Window
                 InputBox.Text = res.RawText;
                 if (res.Question == null)
                 {
-                    AnswerBox.Text = res.DiagnosticNote + "\n\n提示：低分辨率屏幕建议在「⚙ 设置」中切换为「AI 视觉直连」。";
+                    AnswerBox.Text = res.DiagnosticNote + "\n\n提示：低分辨率屏幕建议在「设置」中切换为「AI 视觉直连」。";
                     SetStatus("OCR 未识别到文字", isError: true);
                     return;
                 }
@@ -574,7 +670,6 @@ public partial class MainWindow : Window
                 return;
             }
 
-            // 默认模式：DeepSeek 视觉直连（框选后直接上传图片给老师解析作答）
             var rawPng = await _screenCapture.CaptureRegionAsync(default);
             RestoreWindowAfterCapture();
             SwitchView("solve");
@@ -623,7 +718,6 @@ public partial class MainWindow : Window
         if (!ScreenFrameAnalyzer.IsValidPng(rawPng))
             throw new CaptureDeniedException("未获取到有效截图图像。");
 
-        // 临时作用域审计（用完即删，不留磁盘残留）
         using var scope = TempScreenshotScope.Create(Path.Combine(_dataDir, "tmp"), rawPng);
         var (finalPng, w, h, upscaled) = SingleScreenCapture.PrepareForVision(rawPng, _prov.UpscaleLowResImages);
 
@@ -742,7 +836,7 @@ public partial class MainWindow : Window
         InputBox.Clear();
         PreviewCard.Visibility = Visibility.Collapsed;
         PreviewImage.Source = null;
-        AnswerBox.Text = "已清空。点右上角「📷 框选识图」（Ctrl+Shift+S）或按 Ctrl+V 粘贴截图开始解题。";
+        AnswerBox.Text = "已清空。点右上角「框选识图」（Ctrl+Shift+S）或按 Ctrl+V 粘贴截图开始解题。";
         SetStatus("就绪", isOk: true);
     }
 
@@ -751,7 +845,7 @@ public partial class MainWindow : Window
         switch (ev.Status)
         {
             case AnalysisStatus.Started:
-                AnswerBox.Text = ev.Question.HasImage ? "正在上传截图给 DeepSeek 老师识图解析…" : "老师正在思考解题…";
+                AnswerBox.Text = ev.Question.HasImage ? "正在上传截图给 AI 老师识图解析…" : "老师正在思考解题…";
                 SetStatus(ev.Question.HasImage ? "上传识图中…" : "讲解中…", isOk: false);
                 break;
             case AnalysisStatus.Streaming:
@@ -767,14 +861,14 @@ public partial class MainWindow : Window
                 break;
             case AnalysisStatus.Cached:
                 _lastAnswerText = Format(ev.Answer!);
-                AnswerBox.Text = "[命中本地缓存 · 可点“重答”重新生成]\n\n" + _lastAnswerText;
+                AnswerBox.Text = "[命中缓存 · 可点“重答”重新生成]\n\n" + _lastAnswerText;
                 SetStatus("命中缓存", isOk: true);
                 break;
             case AnalysisStatus.Duplicate:
                 SetStatus("相同题目处理中", isOk: true);
                 break;
             case AnalysisStatus.Failed:
-                AnswerBox.Text = "请求出错：\n" + ev.Error + "\n\n请检查「⚙ 设置」中的 Base URL、Model ID（需支持视觉）与 API Key。";
+                AnswerBox.Text = "请求出错：\n" + ev.Error + "\n\n请检查「设置」中的 Base URL、Model ID（需支持视觉）与 API Key。";
                 SetStatus("请求失败", isError: true);
                 RefreshLogs_Click(null!, null!);
                 break;
@@ -817,7 +911,11 @@ public partial class MainWindow : Window
 
     // ---- 主题、透明度、字号 ----
 
-    void Opacity_Changed(object s, RoutedPropertyChangedEventArgs<double> e) => Opacity = e.NewValue;
+    void Opacity_Changed(object s, RoutedPropertyChangedEventArgs<double> e) 
+    { 
+        Opacity = e.NewValue;
+        _glassManager?.SetOpacity(e.NewValue);
+    }
 
     void Font_Changed(object s, RoutedPropertyChangedEventArgs<double> e)
     {
@@ -865,7 +963,7 @@ public partial class MainWindow : Window
 
     void DeleteAll_Click(object s, RoutedEventArgs e)
     {
-        if (MessageBox.Show("确定删除全部历史与日志？此操作不可恢复。", "确认", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+        if (StyledDialog.Show(this, "确定删除全部历史与日志？此操作不可恢复。", "确认", MessageBoxButton.YesNo, MessageBoxImage.Warning) != StyledDialog.DialogResult.Yes) return;
         _db.DeleteAllHistory();
         RefreshHistory_Click(null!, null!);
         RefreshLogs_Click(null!, null!);

@@ -19,12 +19,13 @@ namespace StudiaAI.Desktop;
 
 public partial class App : Application
 {
-    public static bool IsDark { get; private set; } = true;
+    public static bool IsDark { get; private set; } = false;
     private IHost? _host;
     private BypassHotkeyManager? _bypassHotkeyManager;
     private bool _isAutoBypass = false;
     private bool _isMinimized = false;
     private bool _isService = false;
+    private bool _examMode = false;
 
     public static IServiceProvider Services { get; private set; } = null!;
 
@@ -35,7 +36,7 @@ public partial class App : Application
         d.Clear();
         d.Add(new ResourceDictionary
         {
-            Source = new Uri(dark ? "Themes/Dark.xaml" : "Themes/Light.xaml", UriKind.Relative)
+            Source = new Uri(dark ? "Themes/Dark.xaml" : "Themes/XueTongLight.xaml", UriKind.Relative)
         });
     }
 
@@ -102,31 +103,43 @@ public partial class App : Application
         if (_isService)
         {
             // 服务模式：后台运行，无 UI
-            // 服务模式不显示窗口，仅后台运行
             return;
         }
 
         if (_isAutoBypass)
         {
-            // 自动绕过模式：最小化启动，不显示主窗口
-
-            // 启动绕过服务（如已通过 AddHostedService 注册会自动启动，这里显式等待确保就绪）
+            // 自动绕过模式：启动学习通并注入
             var bypassService = _host.Services.GetRequiredService<XueTongBypassService>();
-            await bypassService.StartAsync(CancellationToken.None);
+            await bypassService.StartAsync(_examMode, CancellationToken.None);
 
             if (_isMinimized)
             {
-                // 最小化到托盘或完全隐藏
                 var mainWindow = _host.Services.GetRequiredService<MainWindow>();
                 mainWindow.Hide();
                 mainWindow.WindowState = WindowState.Minimized;
                 mainWindow.ShowInTaskbar = false;
+            }
+            else
+            {
+                var mainWindow = _host.Services.GetRequiredService<MainWindow>();
+                mainWindow.Show();
             }
         }
         else
         {
             // 普通模式：显示主窗口
             var mainWindow = _host.Services.GetRequiredService<MainWindow>();
+            
+            // 如果考试模式，设置 AntiControlService
+            if (_examMode)
+            {
+                var antiControl = mainWindow.AntiControl;
+                if (antiControl != null)
+                {
+                    antiControl.SetExamMode(true);
+                }
+            }
+            
             mainWindow.Show();
         }
 
@@ -146,10 +159,12 @@ public partial class App : Application
         _isAutoBypass = args.Contains("--auto-bypass");
         _isMinimized = args.Contains("--minimized");
         _isService = args.Contains("--service");
+        _examMode = args.Contains("--exam-mode");
 
         // 兼容单字母参数
         if (args.Contains("-a")) _isAutoBypass = true;
         if (args.Contains("-m")) _isMinimized = true;
         if (args.Contains("-s")) _isService = true;
+        if (args.Contains("-e")) _examMode = true;
     }
 }
